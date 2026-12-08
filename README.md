@@ -24,3 +24,10 @@ A small double-entry ledger built around the failures that matter in payments: c
 
 ## Known limits (honest scope)
 Single currency, no auth, no webhooks yet. Planned: webhook delivery with retries, k6 load test results, multi-currency.
+
+## Webhooks (transactional outbox)
+Register an endpoint with `POST /webhooks {"url": "https://..."}`. Each new transfer writes an outbox row in the same DB transaction as the transfer, so an event is never lost and never sent for a rolled-back transfer. A background worker delivers it with exponential backoff (1s, 2s, 4s, ... up to 6 attempts), then marks it `FAILED`. Inspect state at `GET /webhooks/deliveries`.
+
+Delivery is **at-least-once**: every attempt carries the same `X-Ledger-Event-Id`, so receivers should dedupe on it. Bodies are signed with HMAC-SHA256 in `X-Ledger-Signature` (secret: `ledger.webhook.secret`, change it outside local dev).
+
+Limits: one worker instance only (multiple instances would need `SELECT ... FOR UPDATE SKIP LOCKED`), and there is no authentication, so do not expose this publicly (registering arbitrary URLs is an SSRF risk).

@@ -7,7 +7,16 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class LedgerService {
   private final Accounts accounts; private final Entries entries; private final Transfers transfers;
-  public LedgerService(Accounts a, Entries e, Transfers t) { accounts = a; entries = e; transfers = t; }
+  private final WebhookEndpoints endpoints; private final WebhookDeliveries deliveries;
+  public LedgerService(Accounts a, Entries e, Transfers t, WebhookEndpoints w, WebhookDeliveries d) { accounts = a; entries = e; transfers = t; endpoints = w; deliveries = d; }
+
+  private void outbox(Transfer t) { // same transaction as the transfer
+    for (var ep : endpoints.findAll()) {
+      var d = new WebhookDelivery(); d.transferId = t.id; d.url = ep.url;
+      d.payload = String.format("{\"eventId\":\"%s\",\"type\":\"transfer.created\",\"transferId\":\"%s\",\"fromAccountId\":\"%s\",\"toAccountId\":\"%s\",\"amountMinor\":%d}", d.id, t.id, t.fromId, t.toId, t.amountMinor);
+      deliveries.save(d);
+    }
+  }
 
   @Transactional
   public Transfer transfer(String key, UUID from, UUID to, long amount) {
@@ -26,6 +35,7 @@ public class LedgerService {
     transfers.save(t);
     entries.save(entry(t.id, from, -amount));
     entries.save(entry(t.id, to, amount));
+    outbox(t);
     return t;
   }
   private LedgerEntry entry(UUID tid, UUID acc, long amt) { var e = new LedgerEntry(); e.transferId = tid; e.accountId = acc; e.amountMinor = amt; return e; }
